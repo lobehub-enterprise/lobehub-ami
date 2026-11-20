@@ -1,6 +1,6 @@
 'use client';
 
-import { BRANDING_LOBE_AI_NAME } from '@lobechat/business-const';
+import { DEFAULT_INBOX_TITLE } from '@lobechat/const';
 import isEqual from 'fast-deep-equal';
 import { GitBranchIcon, MessageSquareHeartIcon } from 'lucide-react';
 import { memo, useEffect, useMemo, useState } from 'react';
@@ -75,7 +75,7 @@ const Content = memo(() => {
   );
 
   const displayTitle = isInbox
-    ? BRANDING_LOBE_AI_NAME
+    ? DEFAULT_INBOX_TITLE
     : meta.title || t('defaultSession', { ns: 'common' });
 
   return (

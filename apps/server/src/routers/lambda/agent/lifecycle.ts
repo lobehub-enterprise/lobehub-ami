@@ -9,11 +9,13 @@ import { ResourcePermissionModel } from '@/database/models/resourcePermission';
 import { ResourceTransferRequestModel } from '@/database/models/resourceTransferRequest';
 import { DEFAULT_RESOURCE_ACCESS_LEVELS } from '@/database/schemas';
 import { router } from '@/libs/trpc/lambda';
+import { createAgentDirectChannel } from '@/server/services/channel/defaultChannel';
 import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
 import { TrashService } from '@/server/services/trash';
 import { TransferErrorCode } from '@/types/transferError';
 
 import { isWorkspaceNonOwner } from '../_helpers/assertWorkspaceRowManageable';
+import { assertCanWriteTeamPin } from '../_helpers/sidebarPin';
 import { agentProcedure } from './procedures';
 
 export const lifecycleRouter = router({
@@ -43,6 +45,7 @@ export const lifecycleRouter = router({
           keyword: z.string().optional(),
           range: z.tuple([z.string(), z.string()]).optional(),
           startDate: z.string().optional(),
+          tag: z.string().optional(),
         })
         .optional(),
     )
@@ -50,7 +53,9 @@ export const lifecycleRouter = router({
       return ctx.agentModel.countAgents(input);
     }),
   /**
-   * Create a standalone agent. Returns the created agent ID.
+   * Create a standalone agent, with the creator's direct Channel to it while Channels are on
+   * (none for a hidden `virtual` agent).
+   * Returns the created agent ID.
    */
   createAgent: agentProcedure
     .use(withScopedPermission('agent:create'))
@@ -62,7 +67,17 @@ export const lifecycleRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      return ctx.agentService.createAgent(input);
+      const result = await ctx.agentService.createAgent(input);
+      // A hidden (virtual) copy, such as a Market agent run from an @ mention, is
+      // never a conversation of its own, so it gets no direct Channel.
+      if (input.config?.virtual) return result;
+      await createAgentDirectChannel({
+        agentId: result.agentId,
+        db: ctx.serverDB,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+      });
+      return result;
     }),
   /**
    * Create an agent without session.
@@ -143,10 +158,13 @@ export const lifecycleRouter = router({
     .input(
       z.object({
         forkedFromIdentifier: z.string(),
+        virtual: z.boolean().optional(),
       }),
     )
     .query(async ({ input, ctx }) => {
-      return ctx.agentModel.getAgentByForkedFromIdentifier(input.forkedFromIdentifier);
+      return ctx.agentModel.getAgentByForkedFromIdentifier(input.forkedFromIdentifier, {
+        virtual: input.virtual,
+      });
     }),
   /**
    * Get an agent by marketIdentifier
@@ -164,7 +182,8 @@ export const lifecycleRouter = router({
   /**
    * Query the user's agents with optional keyword filter — other virtual rows
    * excluded, and the inbox (Lobe AI) included and flagged with `isInbox` only
-   * when the caller passes `includeInbox: true`.
+   * when the caller passes `includeInbox: true`; `tag` keeps only agents
+   * carrying that tag.
    * Returns agents with minimal info (id, name, title, description, avatar,
    * backgroundColor).
    * Used by AddGroupMemberModal and group-management tool to search/select agents.
@@ -177,6 +196,7 @@ export const lifecycleRouter = router({
           keyword: z.string().optional(),
           limit: z.number().max(100).optional(),
           offset: z.number().optional(),
+          tag: z.string().optional(),
         })
         .optional(),
     )
@@ -269,6 +289,14 @@ export const lifecycleRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
+      // A public workspace row's pin is the team pin every member sees, so it
+      // is owner/admin-only. A private row is visible to its creator alone, so
+      // its pin stays personal and any role that can update it may write it.
+      if (ctx.workspaceId) {
+        const meta = await ctx.agentModel.getAgentVisibilityMeta(input.id);
+        if (!meta) throw new TRPCError({ code: 'NOT_FOUND', message: 'Agent not found' });
+        if (meta.visibility !== 'private') await assertCanWriteTeamPin(ctx);
+      }
       return ctx.agentModel.update(input.id, { pinned: input.pinned });
     }),
 });

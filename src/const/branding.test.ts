@@ -29,12 +29,18 @@ describe('branding runtime configuration', () => {
 
     vi.resetModules();
 
-    const { BRANDING_LOGO_URL, BRANDING_NAME, BRANDING_LOBE_AI_NAME, ORG_NAME } =
-      await import('@lobechat/business-const');
+    const {
+      BRANDING_INBOX_TITLE,
+      BRANDING_LOGO_URL,
+      BRANDING_NAME,
+      BRANDING_LOBE_AI_NAME,
+      ORG_NAME,
+    } = await import('@lobechat/business-const');
 
     expect(BRANDING_NAME).toBe('Acme Hub');
     expect(ORG_NAME).toBe('Acme');
     expect(BRANDING_LOGO_URL).toBe('/custom/logo.png');
+    expect(BRANDING_INBOX_TITLE).toBe('Acme AI');
     expect(BRANDING_LOBE_AI_NAME).toBe('Acme AI');
   });
 
@@ -53,9 +59,11 @@ describe('branding runtime configuration', () => {
   it('should prefer runtime SPA branding config over process environment variables', async () => {
     process.env.BRANDING_NAME = 'Env Hub';
     process.env.BRANDING_LOGO_URL = '/env/logo.png';
+    process.env.BRANDING_LOBE_AI_NAME = 'Env AI';
     window.__SERVER_CONFIG__ = {
       clientEnv: {
         branding: {
+          lobeAiName: 'Runtime AI',
           logoUrl: '/runtime/logo.png',
           name: 'Runtime Hub',
         },
@@ -65,9 +73,12 @@ describe('branding runtime configuration', () => {
     vi.resetModules();
 
     const { BRANDING_LOGO_URL, BRANDING_NAME } = await import('@lobechat/business-const');
+    const { DEFAULT_INBOX_TITLE, promptAssistantName } = await import('@lobechat/const');
 
     expect(BRANDING_NAME).toBe('Runtime Hub');
     expect(BRANDING_LOGO_URL).toBe('/runtime/logo.png');
+    expect(DEFAULT_INBOX_TITLE).toBe('Runtime AI');
+    expect(promptAssistantName('Lobe')).toBe('Runtime AI');
   });
 
   it('should tolerate auth shell config without client environment', async () => {

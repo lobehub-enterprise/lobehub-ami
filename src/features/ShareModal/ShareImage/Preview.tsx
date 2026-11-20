@@ -1,4 +1,4 @@
-import { BRANDING_LOBE_AI_NAME } from '@lobechat/business-const';
+import { DEFAULT_INBOX_TITLE } from '@lobechat/const';
 import { agentDisplayName, type ConversationContext, type UIChatMessage } from '@lobechat/types';
 import { cx, Flexbox, Markdown, Text } from '@lobehub/ui';
 import { memo } from 'react';
@@ -14,6 +14,7 @@ import { agentByIdSelectors, agentSelectors, builtinAgentSelectors } from '@/sto
 import pkg from '../../../../package.json';
 import { containerStyles } from '../style';
 import ChatList from './ChatList';
+import { resolveHeaderAvatar } from './resolveHeaderAvatar';
 import { styles } from './style';
 import { type FieldType } from './type';
 import { WidthMode } from './type';
@@ -82,10 +83,10 @@ const Preview = memo<PreviewProps>(
 
     const displayTitle =
       (isHeaderInbox ?? isInbox)
-        ? BRANDING_LOBE_AI_NAME
+        ? DEFAULT_INBOX_TITLE
         : agentDisplayName(headerMeta) || title || currentTitle;
     const resolvedAgentId = (headerMeta && headerAgentId) || activeAgentId;
-    const displayAvatar = headerMeta?.avatar || currentAvatar;
+    const displayAvatar = resolveHeaderAvatar(headerMeta, currentAvatar);
     const displayBackgroundColor = headerMeta?.backgroundColor || currentBackgroundColor;
     const displayModel = headerModel || currentModel;
     const displayPlugins = headerPlugins || currentPlugins;

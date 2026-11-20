@@ -1,5 +1,4 @@
-import { BRANDING_LOBE_AI_NAME } from '@lobechat/business-const';
-import { AGENT_CHAT_URL } from '@lobechat/const';
+import { AGENT_CHAT_URL, DEFAULT_INBOX_TITLE } from '@lobechat/const';
 import { memo } from 'react';
 
 import { DEFAULT_INBOX_AVATAR } from '@/const/meta';
@@ -22,7 +21,7 @@ const Inbox = memo(() => {
 
   return (
     <WorkspaceLink
-      aria-label={BRANDING_LOBE_AI_NAME}
+      aria-label={DEFAULT_INBOX_TITLE}
       to={AGENT_CHAT_URL(inboxRouteAgentId, mobile)}
       onClick={(e) => {
         e.preventDefault();
@@ -33,14 +32,14 @@ const Inbox = memo(() => {
         active={isInboxActive}
         avatar={DEFAULT_INBOX_AVATAR}
         key={'inbox'}
-        title={BRANDING_LOBE_AI_NAME}
+        title={DEFAULT_INBOX_TITLE}
         styles={{
           container: {
             gap: 12,
           },
           content: {
             gap: 6,
-            maskImage: `linear-gradient(90deg, #000 90%, transparent)`,
+            maskImage: 'linear-gradient(90deg, black 90%, transparent)',
           },
         }}
       />

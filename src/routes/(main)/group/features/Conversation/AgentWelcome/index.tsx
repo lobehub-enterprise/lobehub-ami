@@ -1,6 +1,6 @@
 'use client';
 
-import { BRANDING_LOBE_AI_NAME } from '@lobechat/business-const';
+import { DEFAULT_INBOX_TITLE } from '@lobechat/const';
 import { Flexbox, Markdown, Text } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import React, { memo, useMemo } from 'react';
@@ -77,7 +77,7 @@ const InboxWelcome = memo(() => {
         <Flexbox width={'min(100%, 640px)'}>
           <Markdown fontSize={fontSize} variant={'chat'}>
             {isInbox
-              ? t('guide.defaultMessageWithoutCreate', { appName: BRANDING_LOBE_AI_NAME })
+              ? t('guide.defaultMessageWithoutCreate', { appName: DEFAULT_INBOX_TITLE })
               : message}
           </Markdown>
         </Flexbox>

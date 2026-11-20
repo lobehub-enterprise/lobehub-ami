@@ -1,11 +1,16 @@
 import { getWorkingDirEffectivePath } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
-import { ActionIcon, type DropdownItem, DropdownMenu, Flexbox, Icon, Skeleton } from '@lobehub/ui';
-import { createStaticStyles, cssVar } from '@lobehub/ui';
+import {
+  ActionIcon,
+  createStaticStyles,
+  cssVar,
+  DropdownMenu,
+  Flexbox,
+  Skeleton,
+} from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import {
   BoxesIcon,
-  CheckIcon,
   ClipboardListIcon,
   FilesIcon,
   FileTextIcon,
@@ -13,11 +18,9 @@ import {
   GlobeIcon,
   MessageCircleIcon,
   PanelRightCloseIcon,
-  PanelsTopLeftIcon,
   PlusIcon,
   SearchIcon,
   Settings2Icon,
-  SquareTerminalIcon,
 } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
 import * as m from 'motion/react-m';
@@ -34,7 +37,6 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useBusinessWorkingSidebarTabs } from '@/business/client/features/WorkingSidebarTabs';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { DESKTOP_HEADER_ICON_SMALL_SIZE } from '@/const/layoutTokens';
 import { isDesktop } from '@/const/version';
@@ -46,6 +48,7 @@ import { useRepoType } from '@/features/ChatInput/ControlBar/useRepoType';
 import { getPortalViewWidth } from '@/features/Portal/portalWidth';
 import TopicCommentsSidebar from '@/features/Portal/TopicComments/Sidebar';
 import RightPanel from '@/features/RightPanel';
+import TopicPullRequestProbes from '@/features/TopicPullRequests/TopicPullRequestProbes';
 import { resolveTargetDeviceId } from '@/helpers/agentWorkingDirectory';
 import { resolveExecutionTarget } from '@/helpers/executionTarget';
 import { useIsGatewayModeEnabled } from '@/helpers/gatewayMode';
@@ -65,6 +68,7 @@ import { deviceSelectors, useDeviceStore } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
+import { openTrustedExternalUrl } from '@/utils/openTrustedExternalUrl';
 
 import { type ComposerTarget, createComposerTarget, resolveThreadComposerTarget } from '../types';
 import DeferredSkeleton from './DeferredSkeleton';
@@ -76,6 +80,7 @@ import {
   isBrowserTab,
   isCanvasTab,
   isDynamicTab,
+  isMcpAppTab,
   type SidebarTabDescriptor,
 } from './dynamicTabs';
 import FilesPane from './Files/FilesPane';
@@ -85,11 +90,14 @@ import { CANVAS_MIN_WIDTH, MAX_PANEL_WIDTH, MIN_PANEL_WIDTH, OVERVIEW_PANEL_WIDT
 import Overview from './Overview';
 import { getStatusDeviceId } from './Overview/overviewData';
 import OverviewSlot from './OverviewSlot';
-import PullRequest from './PullRequest';
-import { useLinkedPullRequest } from './PullRequest/useLinkedPullRequest';
+import PullRequestSidebarTab from './PullRequest/SidebarTab';
+import { useSidebarPullRequests } from './PullRequest/useSidebarPullRequests';
 import ResourcesSection from './ResourcesSection';
 import Review from './Review';
 import { TopicSearchPane } from './Search';
+import { useExtraWorkingSidebarTabs } from './useExtraWorkingSidebarTabs';
+import { useMcpAppSidebar } from './useMcpAppSidebar';
+import { useOpenMenuItems } from './useOpenMenuItems';
 import { useRetainAfterHide } from './useRetainAfterHide';
 import { useSandboxFilesDirectory } from './useSandboxFilesDirectory';
 import { useTabContextMenuItems } from './useTabContextMenuItems';
@@ -402,15 +410,22 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
     repoType === 'github' || (!repoType && !!snapshotConfig?.git?.github?.pullRequest);
   const gitPath = filesystemEnvironmentAvailable && isGithub ? workingDirectory : undefined;
   const {
+    dismissPullRequest,
+    linkPullRequest,
+    pickPullRequest,
+    probes: pullRequestProbes,
     pullRequest,
+    pullRequests,
     refresh: refreshPullRequest,
     ...pullRequestLink // confirmed, confirmError, onRetryConfirm
-  } = useLinkedPullRequest({
+  } = useSidebarPullRequests({
     available: filesystemEnvironmentAvailable && !!workingDirectory,
     deviceId: remoteDeviceId,
     gitPath,
     isGithub,
     snapshot: snapshotConfig?.git,
+    topicId,
+    workingDirectory,
   });
   const paramsAvailable = !isHetero;
   // The in-app browser pages are renderer-retained Electron webviews — desktop only.
@@ -428,7 +443,12 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
     {},
   );
 
-  const businessTabs = useBusinessWorkingSidebarTabs({ activeAgentId, topicId });
+  const extraTabs = useExtraWorkingSidebarTabs({
+    activeAgentId,
+    environmentWorkingDirectory,
+    remoteDeviceId,
+    topicId,
+  });
   const commentsAvailable = !!workspaceId && !!topicId;
   const currentCommentTopicId =
     currentPortalView?.type === PortalViewType.TopicComments ||
@@ -487,15 +507,11 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
             },
           ]
         : []),
-      ...businessTabs.map((tab) => ({
-        icon: PanelsTopLeftIcon,
-        key: tab.key,
-        label: tab.label,
-      })),
+      ...extraTabs,
     ],
     [
       browserAvailable,
-      businessTabs,
+      extraTabs,
       commentsAvailable,
       filesAvailable,
       isHetero,
@@ -506,6 +522,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
       t,
     ],
   );
+  const { enabled: mcpAppsEnabled } = useMcpAppSidebar(composerTarget);
   const availableTabs = useMemo(
     () => new Map(tabDescriptors.map((tab) => [tab.key, tab])),
     [tabDescriptors],
@@ -513,8 +530,11 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
   const availableTabsSignature = JSON.stringify(tabDescriptors.map((tab) => tab.key));
   const isAvailableTab = useCallback(
     (tab: string) =>
-      availableTabs.has(tab) || (browserAvailable && isBrowserTab(tab)) || isCanvasTab(tab),
-    [availableTabs, browserAvailable],
+      availableTabs.has(tab) ||
+      (browserAvailable && isBrowserTab(tab)) ||
+      isCanvasTab(tab) ||
+      (mcpAppsEnabled && isMcpAppTab(tab)),
+    [availableTabs, browserAvailable, mcpAppsEnabled],
   );
   const openTabsContextKey = topicId
     ? `topic:${topicId}`
@@ -522,8 +542,8 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
   const pinnedTabsAgentKey = activeAgentId ?? 'default';
   const defaultOpenedTabs = useMemo(
     () =>
-      [filesAvailable ? 'files' : undefined, 'skills', isHetero ? undefined : 'documents'].filter(
-        (tab): tab is string => Boolean(tab) && isAvailableTab(tab!),
+      [filesAvailable && 'files', 'skills', isHetero ? 'claudeMemory' : 'documents'].filter(
+        (tab): tab is string => !!tab && isAvailableTab(tab),
       ),
     [filesAvailable, isAvailableTab, isHetero],
   );
@@ -731,6 +751,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
           tab,
           browserTabMetadata[`${openTabsContextKey}:${tab}`],
           t('workingPanel.browser.title'),
+          activeAgentId,
         ) ?? availableTabs.get(tab),
     )
     .filter((tab): tab is SidebarTabDescriptor => Boolean(tab));
@@ -849,98 +870,29 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
   // Also cap the drag range so releasing a drag can never persist a width that
   // immediately fails the fit check and hides the panel.
   const maxPanelWidth = Math.min(MAX_PANEL_WIDTH, Math.max(widthBudget, minDisplayWidth));
-  const openMenuItems = useCallback((): DropdownItem[] => {
-    const itemOf = (key: string): DropdownItem | undefined => {
-      const tab = availableTabs.get(key);
-      if (!tab) return undefined;
-
-      if (key === BROWSER_TAB_KEY) {
-        return {
-          icon: <Icon icon={tab.icon} size={14} />,
-          key,
-          label: tab.label,
-          onClick: () => {
-            const browserTab = openBrowserTab();
-            if (browserTab) requestTabFocus(browserTab);
-          },
-        };
-      }
-
-      return {
-        icon: <Icon icon={openedTabs.includes(key) ? CheckIcon : tab.icon} size={14} />,
-        key,
-        label: tab.label,
-        onClick: () => {
-          openTab(key);
-          requestTabFocus(key);
-        },
-      };
-    };
-    const groupLabel = (label: string) => <span style={{ textTransform: 'none' }}>{label}</span>;
-    const group = (key: string, label: string, keys: string[]): DropdownItem | undefined => {
-      const children = keys.map(itemOf).filter((item): item is DropdownItem => Boolean(item));
-      return children.length
-        ? { children, key, label: groupLabel(label), type: 'group' }
-        : undefined;
-    };
-
-    const workspaceGroup = group('workspace', t('workingPanel.openMenu.workspace'), [
-      'search',
-      'review',
-      'pr',
-      'files',
-      'works',
-      'comments',
-      'skills',
-      'documents',
-      'web',
-      ...businessTabs.map((tab) => tab.key),
-    ]);
-    const toolChildren = [itemOf('browser')].filter((item): item is DropdownItem => Boolean(item));
-    if (terminalAvailable) {
-      toolChildren.push({
-        icon: <Icon icon={SquareTerminalIcon} size={14} />,
-        key: 'terminal',
-        label: t('workingPanel.openMenu.terminal'),
-        onClick: () => toggleTerminalPanel(true),
-      });
-    }
-    const toolGroup = toolChildren.length
-      ? {
-          children: toolChildren,
-          key: 'tools',
-          label: groupLabel(t('workingPanel.openMenu.tools')),
-          type: 'group' as const,
-        }
-      : undefined;
-    const configurationGroup = group('configuration', t('workingPanel.openMenu.configuration'), [
-      'params',
-    ]);
-
-    return [workspaceGroup, toolGroup, configurationGroup]
-      .filter((item): item is DropdownItem => Boolean(item))
-      .flatMap((item, index, items) =>
-        index < items.length - 1 ? [item, { type: 'divider' as const }] : [item],
-      );
-  }, [
+  const openMenuItems = useOpenMenuItems({
+    agentId: activeAgentId,
+    mcpAppsAvailable: mcpAppsEnabled && composerTarget.writable,
     availableTabs,
-    businessTabs,
+    extraTabs,
     openBrowserTab,
     openTab,
     openedTabs,
     requestTabFocus,
-    t,
+    scope: composerTarget.writable ? composerTarget.contextKey : undefined,
     terminalAvailable,
     toggleTerminalPanel,
-  ]);
+  });
 
-  const overviewWidth = Math.min(OVERVIEW_PANEL_WIDTH, widthBudget - 32);
+  // The floating card keeps a 16px margin on each side.
+  const overviewGutter = 32;
+  const overviewWidth = Math.min(OVERVIEW_PANEL_WIDTH, widthBudget - overviewGutter);
   const overviewPanel = (
     <OverviewSlot>
       <AnimatePresence initial={false}>
         {showWorkingOverview && overviewFits && (
           <m.div
-            animate={{ width: overviewWidth + 32 }}
+            animate={{ width: overviewWidth + overviewGutter }}
             className={styles.overviewSlot}
             exit={{ transition: overviewExitTransition, width: 0 }}
             initial={{ width: 0 }}
@@ -962,12 +914,20 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
                   deviceId={remoteDeviceId}
                   environmentAvailable={filesystemEnvironmentAvailable}
                   pullRequest={pullRequest}
+                  pullRequests={pullRequests}
                   repoType={environmentRepoType}
                   sourcePath={sourceWorkingDirectory}
                   statusDeviceId={getStatusDeviceId(effectiveTarget, agencyConfig?.boundDeviceId)}
                   workingDirectory={environmentWorkingDirectory}
+                  onDismissPullRequest={dismissPullRequest}
+                  onLinkPullRequest={linkPullRequest}
                   onOpenTab={openTab}
                   onRefreshPullRequest={refreshPullRequest}
+                  onOpenPullRequest={
+                    pickPullRequest &&
+                    ((view) =>
+                      pickPullRequest(view) ? openTab('pr') : openTrustedExternalUrl(view.url))
+                  }
                 />
               </Flexbox>
             </m.div>
@@ -980,6 +940,11 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
   return (
     <>
       {overviewPanel}
+      <TopicPullRequestProbes
+        deviceId={remoteDeviceId}
+        path={environmentWorkingDirectory}
+        probes={pullRequestProbes}
+      />
       <RightPanel
         collapseThreshold={320}
         defaultWidth={renderWidth}
@@ -1113,21 +1078,17 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
                   </Activity>
                 )}
                 {pullRequest && workingDirectory && (
-                  <Activity mode={showRightPanel && activeTab === 'pr' ? 'visible' : 'hidden'}>
-                    <Flexbox className={styles.pane}>
-                      <PullRequest
-                        active={!!showRightPanel && activeTab === 'pr'}
-                        {...pullRequestLink}
-                        deviceId={remoteDeviceId}
-                        key={JSON.stringify([remoteDeviceId, workingDirectory, pullRequest.number])}
-                        number={pullRequest.number}
-                        summary={pullRequest}
-                        url={pullRequest.url}
-                        workingDirectory={workingDirectory}
-                        onOpenTab={openTab}
-                      />
-                    </Flexbox>
-                  </Activity>
+                  // The PR tab renders at MIN_PANEL_WIDTH: it fits exactly when Overview does.
+                  <PullRequestSidebarTab
+                    {...pullRequestLink}
+                    active={!!showRightPanel && activeTab === 'pr'}
+                    canShow={overviewFits}
+                    className={styles.pane}
+                    deviceId={remoteDeviceId}
+                    pullRequest={pullRequest}
+                    workingDirectory={workingDirectory}
+                    onOpenTab={openTab}
+                  />
                 )}
                 <DynamicTabPanes
                   activeTab={activeTab}
@@ -1137,6 +1098,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
                   composerTarget={composerTarget}
                   openedTabs={openedTabs}
                   visible={!!showRightPanel}
+                  onCloseTab={closeTab}
                   onBrowserMetadataChange={(tab, metadata) => {
                     const metadataKey = `${openTabsContextKey}:${tab}`;
                     setBrowserTabMetadata((current) =>
@@ -1148,7 +1110,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
                     );
                   }}
                 />
-                {businessTabs.map((tab) => (
+                {extraTabs.map((tab) => (
                   <Flexbox
                     className={activeTab === tab.key ? styles.pane : styles.paneHidden}
                     key={tab.key}

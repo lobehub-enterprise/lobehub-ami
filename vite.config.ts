@@ -17,6 +17,7 @@ import {
   sharedOptimizeDeps,
   sharedPwaGlobIgnores,
   sharedPwaRuntimeCaching,
+  sharedRendererAlias,
   sharedRendererDedupe,
   sharedRendererDefine,
   sharedRendererPlugins,
@@ -141,6 +142,7 @@ export default defineConfig({
     bundledDev: false,
   },
   resolve: {
+    alias: sharedRendererAlias(),
     dedupe: sharedRendererDedupe,
     tsconfigPaths: true,
   },
@@ -150,6 +152,8 @@ export default defineConfig({
     // into the optimizer would still pre-bundle every deferred UI dependency.
     include: [
       ...sharedOptimizeDeps.include.filter((dependency) => dependency !== '@lobehub/ui'),
+      // Keep the UI's CJK plugin with its nested Markdown serializer.
+      '@lobehub/ui > remark-cjk-friendly',
       // Excluded ESM UI modules still need their nested CommonJS shims optimized.
       '@lobehub/ui > use-sync-external-store/shim',
       '@lobehub/ui > use-sync-external-store/shim/with-selector',

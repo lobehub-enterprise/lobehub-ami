@@ -35,6 +35,7 @@ export class MessageModel {
   findShareVisitorMessageIds: MessageLookupQueries['findShareVisitorMessageIds'];
   findByClientId: MessageLookupQueries['findByClientId'];
   findLatestAssistantMessageByThread: MessageLookupQueries['findLatestAssistantMessageByThread'];
+  findLatestUserTurnHop: MessageLookupQueries['findLatestUserTurnHop'];
   findVerifyMessageByOperationId: MessageLookupQueries['findVerifyMessageByOperationId'];
   findLatestAssistantByOperationId: MessageLookupQueries['findLatestAssistantByOperationId'];
   listLatestTurnAssistantContents: MessageLookupQueries['listLatestTurnAssistantContents'];
@@ -84,6 +85,7 @@ export class MessageModel {
   restoreHumanApproval: MessageApprovalRepo['restore'];
   findMessagePlugin: MessagePluginStore['findMessagePlugin'];
   listMessagePluginsByTopic: MessagePluginStore['listMessagePluginsByTopic'];
+  listToolCallIndexByTopic: MessagePluginStore['listToolCallIndexByTopic'];
   findLatestPluginStateInTopic: MessagePluginStore['findLatestPluginStateInTopic'];
   listToolCallsInTopics: MessagePluginStore['listToolCallsInTopics'];
   listMessagePluginsForOperation: MessagePluginStore['listMessagePluginsForOperation'];
@@ -120,6 +122,7 @@ export class MessageModel {
   listBackgroundSubAgentCalls: MessageBackgroundSubAgentQueries['listBackgroundSubAgentCalls'];
   claimBackgroundSubAgentDelivery: MessageBackgroundSubAgentQueries['claimBackgroundSubAgentDelivery'];
   releaseBackgroundSubAgentDelivery: MessageBackgroundSubAgentQueries['releaseBackgroundSubAgentDelivery'];
+  releaseCancelSuppressedDelivery: MessageBackgroundSubAgentQueries['releaseCancelSuppressedDelivery'];
 
   private readonly annotations: MessageAnnotationMutations;
 
@@ -155,6 +158,7 @@ export class MessageModel {
     this.findShareVisitorMessageIds = lookups.findShareVisitorMessageIds;
     this.findByClientId = lookups.findByClientId;
     this.findLatestAssistantMessageByThread = lookups.findLatestAssistantMessageByThread;
+    this.findLatestUserTurnHop = lookups.findLatestUserTurnHop;
     this.findVerifyMessageByOperationId = lookups.findVerifyMessageByOperationId;
     this.findLatestAssistantByOperationId = lookups.findLatestAssistantByOperationId;
     this.listLatestTurnAssistantContents = lookups.listLatestTurnAssistantContents;
@@ -201,6 +205,7 @@ export class MessageModel {
     this.restoreHumanApproval = approvals.restore;
     this.findMessagePlugin = plugins.findMessagePlugin;
     this.listMessagePluginsByTopic = plugins.listMessagePluginsByTopic;
+    this.listToolCallIndexByTopic = plugins.listToolCallIndexByTopic;
     this.findLatestPluginStateInTopic = plugins.findLatestPluginStateInTopic;
     this.listToolCallsInTopics = plugins.listToolCallsInTopics;
     this.listMessagePluginsForOperation = plugins.listMessagePluginsForOperation;
@@ -211,6 +216,7 @@ export class MessageModel {
     this.listBackgroundSubAgentCalls = backgroundSubAgents.listBackgroundSubAgentCalls;
     this.claimBackgroundSubAgentDelivery = backgroundSubAgents.claimBackgroundSubAgentDelivery;
     this.releaseBackgroundSubAgentDelivery = backgroundSubAgents.releaseBackgroundSubAgentDelivery;
+    this.releaseCancelSuppressedDelivery = backgroundSubAgents.releaseCancelSuppressedDelivery;
     this.getLastMainThreadSpineMessageId = spine.getLastMainThreadSpineMessageId;
     this.isMessageDescendantOf = spine.isMessageDescendantOf;
     this.getLatestSpineMessageId = spine.getLatestSpineMessageId;

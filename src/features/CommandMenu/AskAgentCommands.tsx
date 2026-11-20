@@ -1,5 +1,4 @@
-import { BRANDING_LOBE_AI_NAME } from '@lobechat/business-const';
-import { DEFAULT_INBOX_AVATAR } from '@lobechat/const';
+import { DEFAULT_INBOX_AVATAR, DEFAULT_INBOX_TITLE } from '@lobechat/const';
 import { agentDisplayName } from '@lobechat/types';
 import { preventDefault } from '@lobehub/ui';
 import { Command } from 'cmdk';
@@ -58,24 +57,24 @@ const AskAgentCommands = memo(() => {
   // Only show when user types "@"
   if (!isAtMention) return null;
 
-  // Check if the default AI assistant matches the query
-  const lobeAiName = BRANDING_LOBE_AI_NAME.toLowerCase();
-  const showLobeAI = !mentionQuery || lobeAiName.includes(mentionQuery);
+  // Check if the default assistant matches the query
+  const showLobeAI =
+    !mentionQuery || DEFAULT_INBOX_TITLE.toLowerCase().includes(mentionQuery.toLowerCase());
 
   return (
     <Command.Group heading={t('cmdk.mentionAgent')}>
-      {/* @Lobe AI option */}
+      {/* @<default assistant> option */}
       {showLobeAI && (
         <Command.Item
           value="@lobe-ai"
           onMouseDown={preventDefault}
           onSelect={() =>
-            handleAgentSelect(inboxAgentId, BRANDING_LOBE_AI_NAME, DEFAULT_INBOX_AVATAR)
+            handleAgentSelect(inboxAgentId, DEFAULT_INBOX_TITLE, DEFAULT_INBOX_AVATAR)
           }
         >
           <Avatar emojiScaleWithBackground avatar={DEFAULT_INBOX_AVATAR} shape="square" size={18} />
           <div className={styles.itemContent}>
-            <div className={styles.itemLabel}>@{BRANDING_LOBE_AI_NAME}</div>
+            <div className={styles.itemLabel}>@{DEFAULT_INBOX_TITLE}</div>
           </div>
         </Command.Item>
       )}

@@ -1,8 +1,9 @@
 'use client';
 
 import { type FlexboxProps } from '@lobehub/ui';
-import { cssVar, Flexbox } from '@lobehub/ui';
+import { Flexbox } from '@lobehub/ui';
 import { LobeHub } from '@lobehub/ui/brand';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { memo } from 'react';
 
 const BrandWatermark = memo<Omit<FlexboxProps, 'children'>>(({ style, ...rest }) => {

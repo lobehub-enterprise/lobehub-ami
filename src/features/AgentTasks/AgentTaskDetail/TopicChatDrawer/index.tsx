@@ -47,6 +47,7 @@ import { useTaskStore } from '@/store/task';
 import { taskActivitySelectors, taskDetailSelectors } from '@/store/task/selectors';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
+import { electronStylish } from '@/styles/electron';
 import { isForbiddenError } from '@/utils/forbiddenError';
 
 import AssigneeAvatar from '../../features/AssigneeAvatar';
@@ -162,14 +163,21 @@ export const TopicChatDrawerBody = memo<TopicChatDrawerBodyProps>(
 
 TopicChatDrawerBody.displayName = 'TopicChatDrawerBody';
 
-const TopicChatDrawer = memo(() => {
+/** Configures how the floating run drawer presents itself on its host surface. */
+export interface TopicChatDrawerProps {
+  /** Whether each opening starts in the expanded reading size. @default false */
+  defaultExpanded?: boolean;
+}
+
+const TopicChatDrawer = memo<TopicChatDrawerProps>(({ defaultExpanded = false }) => {
   const { t } = useTranslation(['chat', 'common']);
   const navigate = useWorkspaceAwareNavigate();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const topicId = useTaskStore(taskDetailSelectors.activeTopicDrawerTopicId);
   const activeTaskId = useTaskStore((s) => s.activeTaskId);
   const agentId = useTaskStore(taskDetailSelectors.topicDrawerAgentId);
   const drawerTitle = useTaskStore(taskDetailSelectors.topicDrawerTitle);
+  const fallbackRunningOperation = useTaskStore((s) => s.activeTopicDrawerRunningOperation);
   const inputFocusRequest = useTaskStore(taskDetailSelectors.topicDrawerFocusRequest);
   const activity = useTaskStore(taskActivitySelectors.activeDrawerTopicActivity);
   const closeTopicDrawer = useTaskStore((s) => s.closeTopicDrawer);
@@ -204,6 +212,14 @@ const TopicChatDrawer = memo(() => {
   useFetchTaskDetail(topicId ? activeTaskId : undefined);
 
   const open = !!topicId && !!agentId;
+
+  // Each opening starts from the host's default size; a toggle only lasts for
+  // the run the user is looking at.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setExpanded(defaultExpanded);
+  }
 
   const shareContext = useMemo<Partial<ConversationContext>>(
     () => ({ agentId: agentId ?? undefined, topicId: topicId ?? undefined }),
@@ -315,6 +331,7 @@ const TopicChatDrawer = memo(() => {
     <Flexbox
       horizontal
       align={'center'}
+      className={electronStylish.nodrag}
       flex={1}
       gap={8}
       style={{ maxWidth: '100%', minWidth: 0, overflow: 'hidden' }}
@@ -356,7 +373,7 @@ const TopicChatDrawer = memo(() => {
   );
 
   const actions = !topicId ? null : (
-    <Flexbox horizontal align={'center'} gap={4}>
+    <Flexbox horizontal align={'center'} className={electronStylish.nodrag} gap={4}>
       <ActionIcon
         icon={expanded ? Minimize2 : Maximize2}
         size={SHARE_ICON_SIZE}
@@ -419,7 +436,7 @@ const TopicChatDrawer = memo(() => {
             <TopicChatDrawerBody
               agentId={agentId!}
               inputFocusRequest={inputFocusRequest}
-              runningOperation={activity?.runningOperation}
+              runningOperation={activity?.runningOperation ?? fallbackRunningOperation}
               topicId={topicId!}
             />
           ))}

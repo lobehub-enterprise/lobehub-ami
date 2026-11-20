@@ -1,9 +1,9 @@
-import type { ChannelRoutingMode } from '@lobechat/types';
+import type { ChannelMessageMetadata, ChannelRoutingMode } from '@lobechat/types';
 import { CHANNEL_LIMITS } from '@lobechat/types';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 
 import type { ChannelMessageItem } from '../../schemas';
-import { channelMessages, channelThreads, files } from '../../schemas';
+import { agents, channelMembers, channelMessages, channelThreads, files } from '../../schemas';
 import type { Transaction } from '../../type';
 import { isUuid } from '../../utils/uuid';
 import { buildWorkspaceWhere } from '../../utils/workspace';
@@ -15,17 +15,28 @@ import {
   candidateAgents,
   deliver,
   findThread,
+  pairedAgent,
 } from './delivery';
 import { ChannelError } from './error';
+import { peerOf, requirePeerRelation } from './peer';
 import { audit } from './transaction';
 import type { ChannelAccess } from './types';
 import { createChannelThread } from './view';
 
 export interface ChannelSendInput {
+  /**
+   * Server only: the Agent member that writes this request in a conversation between Agents
+   * (`channels.agentPairKey`). The caller stays the requester and execution identity.
+   */
+  authorAgentMemberId?: string;
   content: string;
   fileIds?: string[];
-  /** Member ids. Mentioned Agents run; mentioned people are only notified. */
+  /** Member ids. A human quote dispatches only its mentioned Agents. */
   mentions?: string[];
+  /** Stored with the message, e.g. `via` for a request an Agent relayed for the caller. */
+  metadata?: ChannelMessageMetadata;
+  /** Quote a person (only mentions dispatch), or continue an Agent answer in its thread. */
+  replyToId?: string;
   /** Client retry key; a retry with the same key returns the original message. */
   requestKey: string;
   /** Create/reuse a branch and send its first message in the same transaction. */
@@ -39,6 +50,8 @@ const sameList = (a: string[], b: string[]) =>
   a.length === b.length && a.every((value, index) => value === b[index]);
 
 export const validateSendInput = (input: ChannelSendInput) => {
+  if (input.replyToId && input.rootMessageId)
+    throw new ChannelError('BAD_REQUEST', 'Choose a reply or a thread root, not both');
   if (input.rootMessageId && input.threadId)
     throw new ChannelError('BAD_REQUEST', 'Choose a thread or a root message, not both');
   const fileIds = [...new Set(input.fileIds ?? [])];
@@ -60,10 +73,14 @@ export const validateSendInput = (input: ChannelSendInput) => {
 /**
  * Posts a human message. The caller holds the channel lock and is `access.member`.
  *
- * - @mentioned Agents get jobs in this transaction (`directed`, source `explicit`).
+ * - Human quotes stay in their feed; without mentions they get no jobs. Agent replies continue
+ *   in a thread.
+ * - @mentioned Agents get jobs in this transaction (`directed`, source `explicit`), quoted or not.
  * - @mentioning only people wakes no Agent.
- * - Without mentions, `jev` leaves the message `pending` for the routing task, and
+ * - Without mentions, `decision` leaves the message `pending` for the routing task, and
  *   `fallback` hands it to every candidate Agent at once.
+ * - A group with one person and one Agent skips routing: any message that mentions no
+ *   Agent, in the main channel or a Thread, goes straight to that Agent.
  */
 export const sendMessage = async (
   tx: Transaction,
@@ -71,11 +88,57 @@ export const sendMessage = async (
   input: ChannelSendInput,
 ): Promise<ChannelMessageItem> => {
   const { fileIds, mentions } = validateSendInput(input);
-  // Reopening an archived branch from its root must not post into it either.
+  const author = await requestAuthor(tx, channel, input.authorAgentMemberId);
+  if (author && (mentions.includes(author.id) || fileIds.length))
+    throw new ChannelError('BAD_REQUEST', 'An Agent asks the other Agent, without attachments');
+  const [replyTo] = input.replyToId
+    ? await tx
+        .select()
+        .from(channelMessages)
+        .where(
+          and(eq(channelMessages.channelId, channel.id), eq(channelMessages.id, input.replyToId)),
+        )
+    : [];
+  if (input.replyToId && !replyTo)
+    throw new ChannelError('BAD_REQUEST', 'Reply message is unavailable');
+  const sourceThread = assertThreadOpen(await findThread(tx, channel.id, input.threadId));
+  if (
+    replyTo &&
+    replyTo.threadId !== (sourceThread?.id ?? null) &&
+    replyTo.id !== sourceThread?.rootMessageId
+  )
+    throw new ChannelError('BAD_REQUEST', 'Reply message belongs to another conversation');
+  const humanQuote = !!replyTo && replyTo.routingStatus !== 'reply';
+  // An explicit @mention still dispatches; the quote only adds context.
+  const quoteOnly = humanQuote && !mentions.length;
+  const [replyAgent] =
+    replyTo && !humanQuote
+      ? await tx
+          .select()
+          .from(channelMembers)
+          .where(
+            and(
+              eq(channelMembers.channelId, channel.id),
+              eq(channelMembers.agentId, replyTo.agentId!),
+              eq(channelMembers.actorType, 'agent'),
+              eq(channelMembers.status, 'active'),
+            ),
+          )
+      : [];
+  if (replyTo && !humanQuote && !replyAgent)
+    throw new ChannelError('BAD_REQUEST', 'The replying Agent is no longer available');
+  // Replying to a muted Agent still opens its Thread, but only an @mention makes it answer.
+  const replyTarget = replyAgent?.config?.muted ? undefined : replyAgent;
+  // A click is local. Create the Agent's thread atomically with the first sent reply.
   const thread = assertThreadOpen(
-    input.rootMessageId
-      ? await createChannelThread(tx, channel.id, { rootMessageId: input.rootMessageId })
-      : await findThread(tx, channel.id, input.threadId || null),
+    replyAgent && !sourceThread
+      ? await createChannelThread(tx, channel.id, {
+          rootMessageId: replyTo!.id,
+          followerMemberIds: [replyAgent.id],
+        })
+      : input.rootMessageId
+        ? await createChannelThread(tx, channel.id, { rootMessageId: input.rootMessageId })
+        : sourceThread,
   );
   const threadId = thread?.id ?? null;
 
@@ -91,15 +154,36 @@ export const sendMessage = async (
   if (existing) {
     const existingFileIds = (await fileIdsByMessage(tx, [existing.id])).get(existing.id) ?? [];
     if (
-      existing.userId !== member.userId ||
-      existing.agentId !== null ||
+      existing.userId !== (author ? null : member.userId) ||
+      existing.agentId !== (author?.agentId ?? null) ||
       existing.content !== input.content ||
+      existing.replyToId !== (input.replyToId ?? null) ||
       existing.threadId !== threadId ||
       !sameList(existingFileIds, fileIds) ||
       !sameList(existing.mentions, mentions)
     )
       throw new ChannelError('CONFLICT', 'Retry key was already used for a different message');
     return existing;
+  }
+
+  // Removing a contact, or either person leaving the workspace, silences the conversation for
+  // both people; its history stays.
+  if (channel.peerUserId && member.userId)
+    await requirePeerRelation(
+      tx,
+      channel.workspaceId,
+      member.userId,
+      peerOf(channel, member.userId)!,
+    );
+
+  if (fileIds.length && channel.agentId) {
+    // Another person's shared Agent runs as its owner, who cannot read the sender's files.
+    const [bound] = await tx
+      .select({ ownerId: agents.userId })
+      .from(agents)
+      .where(eq(agents.id, channel.agentId));
+    if (bound?.ownerId !== member.userId && !channel.workspaceId)
+      throw new ChannelError('BAD_REQUEST', 'Attachments cannot be sent to a shared Agent');
   }
 
   if (fileIds.length) {
@@ -122,21 +206,34 @@ export const sendMessage = async (
       throw new ChannelError('BAD_REQUEST', 'One or more attachments are unavailable');
   }
 
-  const mentioned = await activeMembers(tx, channel.id, mentions);
+  const mentioned = quoteOnly ? [] : await activeMembers(tx, channel.id, mentions);
   const mentionedAgents = mentioned.filter((target) => target.actorType === 'agent');
-  if (thread && mentioned.length) {
+  const paired =
+    replyTo || channel.agentId || mentionedAgents.length
+      ? undefined
+      : await pairedAgent(tx, channel.id);
+  // The paired Agent follows the Thread it answers, like a mentioned one.
+  const followers = quoteOnly
+    ? []
+    : [
+        ...mentions,
+        ...(replyAgent ? [replyAgent.id] : []),
+        ...(thread && paired ? [paired.id] : []),
+      ];
+  if (thread && followers.some((id) => !thread.followerMemberIds.includes(id))) {
     await tx
       .update(channelThreads)
-      .set({ followerMemberIds: [...new Set([...thread.followerMemberIds, ...mentions])] })
+      .set({ followerMemberIds: [...new Set([...thread.followerMemberIds, ...followers])] })
       .where(eq(channelThreads.id, thread.id));
   }
 
-  const candidates = mentions.length
-    ? []
-    : await candidateAgents(tx, channel.id, channel.agentId ? null : thread);
+  const candidates =
+    replyTo || paired || mentions.length
+      ? []
+      : await candidateAgents(tx, channel.id, channel.agentId ? null : thread);
   const direct = !!channel.agentId && candidates.length > 0;
   const [pendingRoot] =
-    thread && !mentions.length && !direct
+    thread && !replyTo && !paired && !mentions.length && !direct
       ? await tx
           .select({ id: channelMessages.id })
           .from(channelMessages)
@@ -147,37 +244,64 @@ export const sendMessage = async (
             ),
           )
       : [];
-  const routed = mentions.length
-    ? ({ reason: 'Mentioned', source: 'explicit', status: 'directed' } as const)
-    : pendingRoot
-      ? {
-          reason: 'Waiting for the root message routing decision',
-          source: input.routing === 'fallback' ? ('fallback' as const) : null,
-          status: 'pending' as const,
-        }
-      : !candidates.length
-        ? ({ reason: 'No Agent can answer here', source: null, status: 'skipped' } as const)
-        : direct
-          ? ({ reason: 'Direct conversation', source: 'explicit', status: 'directed' } as const)
-          : input.routing === 'jev'
-            ? ({ reason: null, source: null, status: 'pending' } as const)
-            : ({
-                reason: 'No decision model configured',
-                source: 'fallback',
-                status: 'assigned',
-              } as const);
-  const recipients = mentions.length
-    ? mentionedAgents
-    : direct || routed.status === 'assigned'
-      ? candidates
-      : [];
+  const routed = quoteOnly
+    ? ({ reason: 'Quoted human message', source: 'explicit', status: 'skipped' } as const)
+    : replyAgent
+      ? replyTarget || mentions.length
+        ? ({ reason: 'Reply to Agent', source: 'explicit', status: 'directed' } as const)
+        : ({ reason: 'The Agent is muted', source: 'explicit', status: 'skipped' } as const)
+      : paired
+        ? ({ reason: 'Only Agent in the Channel', source: 'explicit', status: 'directed' } as const)
+        : mentions.length
+          ? ({ reason: 'Mentioned', source: 'explicit', status: 'directed' } as const)
+          : pendingRoot
+            ? {
+                reason: 'Waiting for the root message routing decision',
+                source: input.routing === 'fallback' ? ('fallback' as const) : null,
+                status: 'pending' as const,
+              }
+            : !candidates.length
+              ? ({ reason: 'No Agent can answer here', source: null, status: 'skipped' } as const)
+              : direct
+                ? ({
+                    reason: 'Direct conversation',
+                    source: 'explicit',
+                    status: 'directed',
+                  } as const)
+                : input.routing === 'decision'
+                  ? ({ reason: null, source: null, status: 'pending' } as const)
+                  : ({
+                      reason: 'No decision model configured',
+                      source: 'fallback',
+                      status: 'assigned',
+                    } as const);
+  const recipients = quoteOnly
+    ? []
+    : replyAgent
+      ? [
+          ...new Map(
+            [...(replyTarget ? [replyTarget] : []), ...mentionedAgents].map((agent) => [
+              agent.id,
+              agent,
+            ]),
+          ).values(),
+        ]
+      : paired
+        ? [paired]
+        : mentions.length
+          ? mentionedAgents
+          : direct || routed.status === 'assigned'
+            ? candidates
+            : [];
 
   const message = await appendMessage(tx, {
-    userId: member.userId,
+    ...(author ? { agentId: author.agentId } : { userId: member.userId }),
     channelId: channel.id,
     content: input.content,
     mentions,
+    ...(input.metadata && { metadata: input.metadata }),
     requestKey: input.requestKey,
+    replyToId: input.replyToId,
     routingAttempt: routed.status === 'pending' ? 1 : 0,
     routingReason: routed.reason,
     routingSource: routed.source,
@@ -185,6 +309,17 @@ export const sendMessage = async (
     threadId,
   });
   await attachFiles(tx, { fileIds, messageId: message.id });
+  // Like any chat app, sending reads the conversation up to the sender's own message, so it
+  // never counts as unread (or notifies) on the sender's other devices. An Agent's request, or a
+  // relay (`via`) posted for the person, is not the person reading: their unseen messages stay
+  // unread.
+  if (!author && !input.metadata?.via)
+    await tx
+      .update(channelMembers)
+      .set({
+        lastReadSequence: sql`greatest(coalesce(${channelMembers.lastReadSequence}, 0), ${message.sequence})`,
+      })
+      .where(eq(channelMembers.id, member.id));
   const delivered = await deliver(tx, message, recipients, member.id);
   if (delivered.length) {
     await tx
@@ -201,4 +336,25 @@ export const sendMessage = async (
   });
 
   return message;
+};
+
+/**
+ * The Agent member writing a request, which only a conversation between Agents accepts. Without
+ * one, the caller writes it.
+ */
+const requestAuthor = async (
+  tx: Transaction,
+  channel: ChannelAccess['channel'],
+  memberId: string | undefined,
+) => {
+  if (!memberId) return;
+  if (!channel.agentPairKey)
+    throw new ChannelError(
+      'BAD_REQUEST',
+      'Only a conversation between Agents takes Agent requests',
+    );
+  const [author] = await activeMembers(tx, channel.id, [memberId]);
+  if (author?.actorType !== 'agent' || !author.agentId)
+    throw new ChannelError('BAD_REQUEST', 'The asking Agent is not in this conversation');
+  return author;
 };

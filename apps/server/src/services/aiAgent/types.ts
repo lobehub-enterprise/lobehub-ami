@@ -1,8 +1,10 @@
 import type { AgentRunLlmExecutor } from '@lobechat/agent-runtime';
 import type { BotPlatformContext } from '@lobechat/context-engine';
 import type {
+  AgentSenderMetadata,
   BotSenderMetadata,
   ChatTopicBotContext,
+  ChatTopicWebhookContext,
   ExecAgentParams,
   ExternalOriginMetadata,
   LobeAgentChatConfig,
@@ -46,6 +48,8 @@ export interface ExecRunContext {
    * that re-runs later reads them back from there rather than from the turn's
    * request.
    */
+  /** Library skills the agent set to `auto`; mirrored on `world.autoSkillIds`. */
+  autoSkillIds: string[];
   botContext?: InternalExecAgentParams['botContext'];
   botPlatformContext?: InternalExecAgentParams['botPlatformContext'];
   canUseDevice: boolean;
@@ -111,6 +115,13 @@ export interface InternalExecAgentParams extends ExecAgentParams {
   additionalPluginIds?: string[];
   /** Trusted settings frozen by a durable dispatcher, never accepted from a client. */
   agentConfigSnapshot?: LobeAgentConfig;
+  /**
+   * The sending agent of an agent → agent turn, already resolved from its
+   * `sourceOperationId` by the server. Set by a queued follow-up, whose sender
+   * was resolved when it was queued: by the time it starts, the sending run may
+   * have settled and could no longer vouch for it. Never client-passable.
+   */
+  agentSender?: AgentSenderMetadata;
   /**
    * Server-authored generic intervention claim id. When present, the message
    * claim stores this exact id so a retry after dispatch-but-before-publish can
@@ -215,6 +226,13 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * relays on (`channelOperationId`), which a client never can.
    */
   llmExecutor?: AgentRunLlmExecutor;
+  /**
+   * Explicit server-only opt-in for an unattended topic run to surface in Inbox.
+   * Set running atomically with its operation marker before dispatch; existing
+   * terminal settlement then projects done to unread and errors to active.
+   * Never inferred from trigger or accepted from client/API parameters.
+   */
+  markTopicRunning?: boolean;
   /** Maximum steps for the agent operation */
   maxSteps?: number;
   /**
@@ -238,6 +256,13 @@ export interface InternalExecAgentParams extends ExecAgentParams {
   queuedSuccessor?: boolean;
   queueRetries?: number;
   queueRetryDelay?: string;
+  /**
+   * The run must take place on the requested `deviceId`: refuse it, before
+   * anything is written, when the agent's effective execution target would drop
+   * that device (a workspace agent fixed to another target). Without it the
+   * device is a preference the target policy may override.
+   */
+  requireDevice?: boolean;
   /** An idle operation reserved by the dispatcher for this exact Agent, topic and requester. */
   reservedOperationId?: string;
   /** Whether to continue execution from an existing persisted message */
@@ -315,6 +340,12 @@ export interface InternalExecAgentParams extends ExecAgentParams {
   /** Abort startup before the agent runtime operation is created */
   signal?: AbortSignal;
   /**
+   * With `agentConfigSnapshot`, still layer the caller's own device override on top, as an
+   * ordinary conversation would. Set by a Channel run whose member has no device picked in the
+   * Channel; the snapshot keeps deciding everything else. Server-only, never client-passable.
+   */
+  snapshotFollowsCallerDevice?: boolean;
+  /**
    * The send directly steered the turn it replaces: an interrupting "send
    * now", not a follow-up that waited in queue and started as the next turn.
    * The user message is persisted with `metadata.steer` so it renders as a
@@ -364,6 +395,12 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * Use { approvalMode: 'headless' } for async tasks that should never wait for human approval
    */
   userInterventionConfig?: UserInterventionConfig;
+  /**
+   * Server-only: the generic webhook thread a run starts for. Written to a
+   * Topic the run creates as `metadata.webhook`, which is how later deliveries
+   * of the same thread find that Topic. Ignored when the run continues one.
+   */
+  webhookThread?: ChatTopicWebhookContext;
 }
 
 /**

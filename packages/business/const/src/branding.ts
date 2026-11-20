@@ -46,16 +46,27 @@ export const BRANDING_DEFAULT_AVATAR_URL = getBrandingValue(
   'BRANDING_DEFAULT_AVATAR_URL',
   '',
 );
-export const BRANDING_LOBE_AI_NAME = getBrandingValue(
-  'lobeAiName',
-  'BRANDING_LOBE_AI_NAME',
-  'Lobe AI',
-);
 export const BRANDING_LOBE_AI_AVATAR_URL = getBrandingValue(
   'lobeAiAvatarUrl',
   'BRANDING_LOBE_AI_AVATAR_URL',
   '',
 );
+
+/**
+ * Display name of the built-in default assistant (the inbox agent).
+ *
+ * Kept separate from `BRANDING_NAME` because it reads as a persona, not a
+ * product: white-label deployments usually want something like
+ * `'<Brand> AI'` rather than the bare product name. Drives
+ * `DEFAULT_INBOX_TITLE` and the i18n brand post-processor, so overriding this
+ * one constant renames the assistant everywhere.
+ */
+export const BRANDING_INBOX_TITLE = getBrandingValue(
+  'lobeAiName',
+  'BRANDING_LOBE_AI_NAME',
+  'Lobe AI',
+);
+export const BRANDING_LOBE_AI_NAME = BRANDING_INBOX_TITLE;
 
 export const ORG_NAME = getBrandingValue('orgName', 'BRANDING_ORG_NAME', 'LobeHub');
 

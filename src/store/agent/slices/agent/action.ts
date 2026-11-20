@@ -28,6 +28,7 @@ import type { AvailableAgentItem, CreateAgentParams, CreateAgentResult } from '@
 import { agentService, AVAILABLE_AGENTS_CONTEXT_QUERY_LIMIT } from '@/services/agent';
 import { resolveAgentDocumentsContext } from '@/services/agentDocument';
 import { aiAgentService } from '@/services/aiAgent';
+import { refreshChannelListIfEnabled } from '@/store/channel/refreshIfEnabled';
 import { refreshAgentDeviceBindings } from '@/store/device/agentDeviceBinding';
 import { useGlobalStore } from '@/store/global';
 import { globalGeneralSelectors } from '@/store/global/selectors';
@@ -330,6 +331,8 @@ export class AgentSliceActionImpl {
 
     const result = await agentService.createAgent({ ...params, config });
     this.#get().invalidateAvailableAgents();
+    // The server opened the creator's direct Channel to the new Agent alongside it.
+    refreshChannelListIfEnabled();
 
     const userId = userProfileSelectors.userId(getUserStoreState());
 

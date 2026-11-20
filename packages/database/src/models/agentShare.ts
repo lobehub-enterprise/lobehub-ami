@@ -45,6 +45,8 @@ const normalizeAgentShareConfig = (
     config?.allowCreatorViewSessions ?? DEFAULT_AGENT_SHARE_CONFIG.allowCreatorViewSessions,
   allowReadMemory: config?.allowReadMemory ?? DEFAULT_AGENT_SHARE_CONFIG.allowReadMemory,
   demoCases: config?.demoCases ?? [],
+  deviceAccess: config?.deviceAccess ?? 'none',
+  deviceAllowEmails: config?.deviceAllowEmails ?? [],
   featuredWorkIds: config?.featuredWorkIds ?? [],
   maxFileStorage: config?.maxFileStorage ?? DEFAULT_AGENT_SHARE_CONFIG.maxFileStorage,
   maxTopicsPerVisitor:
@@ -234,7 +236,6 @@ export class AgentShareModel {
       .where(eq(agentShares.id, share.id))
       .returning();
 
-    /* v8 ignore next -- unreachable: `share` was inserted by this same open transaction (uncommitted, invisible to and undeletable by any other session), so the UPDATE by its id always returns the row */
     return updated ?? share;
   };
 

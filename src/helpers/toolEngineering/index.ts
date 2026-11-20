@@ -3,12 +3,13 @@
  */
 import { AuvManifest } from '@lobechat/builtin-tool-auv';
 import { getFeatureDisabledToolIds } from '@lobechat/builtin-tools/featureGates';
+import { serverOnlyToolIds } from '@lobechat/builtin-tools/serverOnly';
 import {
   createEnableChecker,
   type LobeToolManifest,
   type PluginEnableChecker,
+  ToolsEngine,
 } from '@lobechat/context-engine';
-import { ToolsEngine } from '@lobechat/context-engine';
 import { assembleManifestPool, resolveToolRules } from '@lobechat/mecha';
 import {
   type BuiltinToolResolveContext,
@@ -168,11 +169,14 @@ export const createAgentToolsEngine = (
       // `currentAgentPlugins` already resolves to pinned-only identifiers.
       plugins: agentSelectors.currentAgentPlugins(agentState),
     },
-    // Feature-flagged tools (e.g. lobe-dashboard) leave the pool while their
+    // Feature-flagged tools (e.g. builtin-dashboard) leave the pool while their
     // flag is off for this user.
     disabledPluginIds: [
       ...agentSelectors.currentAgentDisabledPlugins(agentState),
       ...getFeatureDisabledToolIds(getServerConfigStoreState()?.featureFlags),
+      // This engine serves runs the browser executes; server-only tools have nothing to run here.
+      ...serverOnlyToolIds,
+      // This engine serves runs the browser executes; server-only tools have nothing to run here.
     ],
     executionTarget: chatConfigByIdSelectors.getExecutionTargetById(activeAgentId)(agentState),
     hasEnabledKnowledgeBases: agentSelectors.hasEnabledKnowledgeBases(agentState),
